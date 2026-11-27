@@ -72,10 +72,11 @@ namespace ApiSalonyar.Models
 
         public virtual DbSet<StaffSchedule> StaffSchedules { get; set; }
 
-
-
-   
-
+        public DbSet<SmsSettings> SmsSettings { get; set; }
+        public DbSet<SmsTemplate> SmsTemplates { get; set; }
+        public DbSet<SmsQueue> SmsQueue { get; set; }
+        public DbSet<SmsLog> SmsLogs { get; set; }
+        public DbSet<PaymentMethodCommissionHistory> PaymentMethodCommissionHistories { get; set; }
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {

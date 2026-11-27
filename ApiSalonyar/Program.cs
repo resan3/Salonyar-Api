@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.FileProviders;
+using ApiSalonyar.Controllers.Sms;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -34,6 +35,12 @@ builder.Services.AddCors(options =>
               .AllowAnyHeader()
               .AllowAnyMethod());
 });
+
+builder.Services.AddHttpClient();
+builder.Services.AddScoped<ISmsService, SmsService>();
+builder.Services.AddHostedService<SmsBackgroundService>();
+
+
 // این رو اضافه کن:
 builder.Services.AddResponseCompression(options => {
     options.EnableForHttps = true;

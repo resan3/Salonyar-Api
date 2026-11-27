@@ -9,7 +9,7 @@ namespace ApiSalonyar.Models
             InvoiceItems      = new HashSet<InvoiceItem>();
             Payments          = new HashSet<Payment>();
             Refunds           = new HashSet<Refund>();
-        //    CommissionRecords = new HashSet<CommissionRecord>();
+        //  CommissionRecords = new HashSet<CommissionRecord>();
             Notifications     = new HashSet<Notification>();
         }
         public int InvoiceId { get; set; }

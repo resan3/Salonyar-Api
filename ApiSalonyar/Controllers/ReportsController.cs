@@ -85,6 +85,8 @@ namespace ApiSalonyar.Controllers
             // ── فاکتورها ─────────────────────────────────────────────
             var invQuery = _context.Invoices
                 .Include(x => x.Patient)
+                .Include(x => x.InvoiceItems).ThenInclude(ii => ii.Treatment)
+                .Include(x => x.Reservation).ThenInclude(r => r.Staff)
                 .Where(x => !x.IsDeleted && x.Status != "CANCELLED");
 
             if (from.HasValue)     invQuery = invQuery.Where(x => x.InvoiceDate >= from.Value.Date);
@@ -111,6 +113,14 @@ namespace ApiSalonyar.Controllers
                     ? $"{inv.Patient.FirstName} {inv.Patient.LastName}"
                     : "نامشخص";
 
+                var services = inv.InvoiceItems?
+                    .Where(ii => ii.Treatment != null && !ii.Description.Contains("(همراه)"))
+                    .Select(ii => ii.Treatment!.Title)
+                    .Distinct()
+                    .ToList() ?? new List<string>();
+
+                var staffName = inv.Reservation?.Staff?.FullName ?? "";
+
                 rows.Add(new LedgerRow
                 {
                     SortKey        = inv.InvoiceDate,
@@ -124,6 +134,8 @@ namespace ApiSalonyar.Controllers
                     PatientName    = pName,
                     Type           = "invoice",
                     RefId          = inv.InvoiceId,
+                    Services       = services,
+                    StaffName      = staffName,
                 });
             }
 
@@ -187,20 +199,22 @@ namespace ApiSalonyar.Controllers
 
         private class LedgerRow
         {
-            public DateTime SortKey        { get; set; }
-            public int      RowIndex       { get; set; }
-            public string   EntryDate      { get; set; } = "";
-            public string   EntryTime      { get; set; } = "";
-            public string   DocumentNumber { get; set; } = "";
-            public string   Description    { get; set; } = "";
-            public decimal  Debit          { get; set; }
-            public decimal  Credit         { get; set; }
-            public decimal  Balance        { get; set; }
-            public string   Status         { get; set; } = "";
-            public int      PatientId      { get; set; }
-            public string   PatientName    { get; set; } = "";
-            public string   Type           { get; set; } = "";
-            public int      RefId          { get; set; }
+            public DateTime      SortKey        { get; set; }
+            public int           RowIndex       { get; set; }
+            public string        EntryDate      { get; set; } = "";
+            public string        EntryTime      { get; set; } = "";
+            public string        DocumentNumber { get; set; } = "";
+            public string        Description    { get; set; } = "";
+            public decimal       Debit          { get; set; }
+            public decimal       Credit         { get; set; }
+            public decimal       Balance        { get; set; }
+            public string        Status         { get; set; } = "";
+            public int           PatientId      { get; set; }
+            public string        PatientName    { get; set; } = "";
+            public string        Type           { get; set; } = "";
+            public int           RefId          { get; set; }
+            public List<string>  Services       { get; set; } = new();
+            public string        StaffName      { get; set; } = "";
         }
     }
 }

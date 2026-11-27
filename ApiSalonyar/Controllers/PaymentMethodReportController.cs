@@ -11,7 +11,6 @@ namespace ApiSalonyar.Controllers
         private readonly ClinicDbContext _context;
         public PaymentMethodReportController(ClinicDbContext context) => _context = context;
 
-        // GET: api/PaymentMethodReport?from=2024-01-01&to=2024-12-31
         [HttpGet]
         public async Task<ActionResult> GetReport(
             [FromQuery] DateTime? from,
@@ -21,11 +20,13 @@ namespace ApiSalonyar.Controllers
                 .Include(p => p.PaymentMethod)
                 .Include(p => p.Invoice)
                     .ThenInclude(i => i.Patient)
+                .Include(p => p.Invoice)
+                    .ThenInclude(i => i.InvoiceItems)
+                        .ThenInclude(ii => ii.Treatment)
                 .Where(p => !p.IsDeleted);
 
             if (from.HasValue)
                 query = query.Where(p => p.PaidAt >= from.Value.Date);
-
             if (to.HasValue)
                 query = query.Where(p => p.PaidAt < to.Value.Date.AddDays(1));
 
@@ -38,6 +39,8 @@ namespace ApiSalonyar.Controllers
                     p.PaidAt,
                     p.Notes,
                     p.InvoiceId,
+                    p.ConfirmationCode,
+                    p.ReferenceNumber,
                     PaymentMethod = p.PaymentMethod == null ? null : new
                     {
                         p.PaymentMethod.PaymentMethodId,
@@ -50,11 +53,35 @@ namespace ApiSalonyar.Controllers
                         p.Invoice.Patient.FirstName,
                         p.Invoice.Patient.LastName,
                         p.Invoice.Patient.Mobile
-                    }
+                    },
+                    Services = p.Invoice == null ? new List<string>() :
+                        p.Invoice.InvoiceItems
+                            .Where(ii => ii.Treatment != null)
+                            .Select(ii => ii.Treatment!.Title)
+                            .Distinct()
+                            .ToList()
                 })
                 .ToListAsync();
 
-            // گروه‌بندی بر اساس روش پرداخت
+            var methodIds = payments
+                .Select(p => p.PaymentMethod?.PaymentMethodId ?? 0)
+                .Where(id => id > 0).Distinct().ToList();
+
+            var histories = await _context.PaymentMethodCommissionHistories
+                .Where(h => methodIds.Contains(h.PaymentMethodId))
+                .OrderBy(h => h.PaymentMethodId).ThenBy(h => h.EffectiveFrom)
+                .ToListAsync();
+
+            decimal GetRate(int methodId, DateTime? paidAt)
+            {
+                var date = (paidAt ?? DateTime.Today).Date;
+                var h = histories.FirstOrDefault(x =>
+                    x.PaymentMethodId == methodId &&
+                    x.EffectiveFrom.Date <= date &&
+                    (x.EffectiveTo == null || x.EffectiveTo.Value.Date >= date));
+                return h?.CommissionRate ?? 0m;
+            }
+
             var grouped = payments
                 .GroupBy(p => new
                 {
@@ -62,26 +89,53 @@ namespace ApiSalonyar.Controllers
                     Title = p.PaymentMethod?.Title ?? "نامشخص",
                     FeePercent = p.PaymentMethod == null ? 0m : p.PaymentMethod.FeePercent
                 })
-                .Select(g => new
+                .Select(g =>
                 {
-                    PaymentMethodId = g.Key.MethodId,
-                    Title = g.Key.Title,
-                    FeePercent = g.Key.FeePercent,  // همان CommissionRate از مدل
-                    TotalAmount = g.Sum(x => x.Amount),
-                    CompanyShare = g.Sum(x => x.Amount) * (g.Key.FeePercent / 100m),
-                    NetAmount = g.Sum(x => x.Amount) * (1 - g.Key.FeePercent / 100m),
-                    TransactionCount = g.Count(),
-                    Transactions = g.OrderByDescending(x => x.PaidAt).Select(x => new
+                    var txs = g.OrderByDescending(x => x.PaidAt).Select(x =>
                     {
-                        x.PaymentId,
-                        x.Amount,
-                        x.PaidAt,
-                        x.Notes,
-                        x.InvoiceId,
-                        x.Patient,
-                        FeeAmount = x.Amount * (g.Key.FeePercent / 100m),
-                        NetAmount = x.Amount * (1 - g.Key.FeePercent / 100m),
-                    }).ToList()
+                        var rate = GetRate(g.Key.MethodId, x.PaidAt);
+                        return new
+                        {
+                            x.PaymentId,
+                            x.Amount,
+                            x.PaidAt,
+                            x.Notes,
+                            x.InvoiceId,
+                            x.ConfirmationCode,
+                            x.ReferenceNumber,
+                            x.Patient,
+                            x.Services,
+                            FeePercent = rate,
+                            FeeAmount = x.Amount * rate / 100m,
+                            NetAmount = x.Amount * (1 - rate / 100m),
+                        };
+                    }).ToList();
+
+                    var rateHistory = histories
+                        .Where(h => h.PaymentMethodId == g.Key.MethodId)
+                        .OrderBy(h => h.EffectiveFrom)
+                        .Select(h => new
+                        {
+                            h.CommissionRate,
+                            EffectiveFrom = h.EffectiveFrom.ToString("yyyy-MM-dd"),
+                            EffectiveTo = h.EffectiveTo.HasValue
+                                ? h.EffectiveTo.Value.ToString("yyyy-MM-dd")
+                                : (string?)null,
+                            h.Notes
+                        }).ToList();
+
+                    return new
+                    {
+                        PaymentMethodId = g.Key.MethodId,
+                        Title = g.Key.Title,
+                        FeePercent = g.Key.FeePercent,
+                        TotalAmount = g.Sum(x => x.Amount),
+                        CompanyShare = txs.Sum(x => x.FeeAmount),
+                        NetAmount = txs.Sum(x => x.NetAmount),
+                        TransactionCount = g.Count(),
+                        RateHistory = rateHistory,
+                        Transactions = txs
+                    };
                 })
                 .OrderByDescending(g => g.TotalAmount)
                 .ToList();
