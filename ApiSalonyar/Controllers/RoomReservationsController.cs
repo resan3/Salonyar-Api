@@ -186,6 +186,27 @@ namespace ApiSalonyar.Controllers
             return item;
         }
 
+        // اگر همکار در آن تاریخ روز کاری نداشته باشد، پیام خطا برمی‌گرداند (وگرنه null)
+        private async Task<string?> CheckShiftAsync(int staffId, DateTime date)
+        {
+            if (staffId <= 0) return null;
+            var day = date.Date;
+            var schedule = await _context.StaffSchedules
+                .FirstOrDefaultAsync(s => s.StaffId == staffId
+                    && s.ScheduleDate.Date == day
+                    && !s.IsDeleted);
+
+            if (schedule != null && !schedule.IsWorkDay)
+            {
+                var staffName = await _context.staff
+                    .Where(s => s.StaffId == staffId)
+                    .Select(s => s.FullName)
+                    .FirstOrDefaultAsync();
+                return $"همکار «{staffName ?? "انتخاب‌شده"}» در تاریخ {day:yyyy-MM-dd} شیفت کاری ندارد.";
+            }
+            return null;
+        }
+
         [HttpPost]
         public async Task<ActionResult<RoomReservation>> PostReservation(RoomReservation item)
         {
@@ -194,16 +215,8 @@ namespace ApiSalonyar.Controllers
             item.CreatedAt = DateTime.Now;
             item.BranchId = item.BranchId == 0 ? 1 : item.BranchId;
             // چک شیفت کاری همکار
-            if (item.StaffId > 0)
-            {
-                var schedule = await _context.StaffSchedules
-                    .FirstOrDefaultAsync(s => s.StaffId == item.StaffId
-                        && s.ScheduleDate.Date == item.ReservationDate.Date
-                        && !s.IsDeleted);
-
-                if (schedule != null && !schedule.IsWorkDay)
-                    return BadRequest("این همکار در این تاریخ شیفت کاری ندارد.");
-            }
+            var shiftError = await CheckShiftAsync(item.StaffId, item.ReservationDate);
+            if (shiftError != null) return BadRequest(shiftError);
             // ✅ چک تداخل
             if (await HasConflict(item.RoomId, item.StaffId, item.ReservationDate, item.StartTime, item.EndTime))
                 return BadRequest("تداخل زمانی وجود دارد. این اتاق یا همکار در این بازه زمانی رزرو دارد.");
@@ -227,6 +240,13 @@ namespace ApiSalonyar.Controllers
             var existing = await _context.RoomReservations.FindAsync(id);
             if (existing == null) return NotFound();
 
+            // چک شیفت: اگر همکار یا تاریخ عوض شده باشد، باید روز کاری باشد (ویرایش‌های دیگر را مسدود نمی‌کند)
+            if (existing.StaffId != item.StaffId || existing.ReservationDate.Date != item.ReservationDate.Date)
+            {
+                var putShiftError = await CheckShiftAsync(item.StaffId, item.ReservationDate);
+                if (putShiftError != null) return BadRequest(putShiftError);
+            }
+
             // ✅ چک تداخل - رزرو فعلی رو از چک خارج کن
             if (await HasConflict(item.RoomId, item.StaffId, item.ReservationDate, item.StartTime, item.EndTime, id))
                 return BadRequest("تداخل زمانی وجود دارد. این اتاق یا همکار در این بازه زمانی رزرو دارد.");
@@ -234,6 +254,11 @@ namespace ApiSalonyar.Controllers
             // ✅ اگه قبلاً تثبیت شده، همکار رو نمیشه تغییر داد
             if (existing.StaffIsFixed && existing.StaffId != item.StaffId)
                 return BadRequest("همکار این رزرو تثبیت شده و قابل تغییر نیست.");
+
+            // وضعیت قبلی را نگه دار تا اگر ماسور یا زمان تغییر کرد، یادآوری‌های اعلان هم به‌روز شوند
+            var oldStaffId = existing.StaffId;
+            var oldDate = existing.ReservationDate;
+            var oldStart = existing.StartTime;
 
             existing.PatientId = item.PatientId;
             existing.StaffId = item.StaffId;
@@ -249,6 +274,19 @@ namespace ApiSalonyar.Controllers
                 existing.StartTime = start;
             if (TimeSpan.TryParse(item.EndTime.ToString(), out var end))
                 existing.EndTime = end;
+            var corpPut = new ApiSalonyar.Services.CorporateCreditService(_context);
+            if (existing.ReservationStatusId == 2 || existing.ReservationStatusId == 3) await corpPut.ConsumeAsync(id, null);
+            if (existing.ReservationStatusId == 4 || existing.ReservationStatusId == 5) await corpPut.ReleaseAsync(id, null);
+
+            // اگر ماسور یا زمان رزرو عوض شده، یادآوری‌های خوانده‌نشده قبلی را حذف کن
+            // تا سرویس اعلان، یادآوری جدید را با ماسور و زمان درست بسازد
+            if (oldStaffId != existing.StaffId || oldDate != existing.ReservationDate || oldStart != existing.StartTime)
+            {
+                var staleReminders = await _context.Notifications
+                    .Where(n => n.ReservationId == id && !n.IsRead && n.Type.StartsWith("REMINDER"))
+                    .ToListAsync();
+                _context.Notifications.RemoveRange(staleReminders);
+            }
 
             await _context.SaveChangesAsync();
 
@@ -304,6 +342,9 @@ namespace ApiSalonyar.Controllers
             var item = await _context.RoomReservations.FindAsync(id);
             if (item == null) return NotFound();
             item.ReservationStatusId = statusId;
+            var corp = new ApiSalonyar.Services.CorporateCreditService(_context);
+            if (statusId == 2 || statusId == 3) await corp.ConsumeAsync(id, null);
+            if (statusId == 4 || statusId == 5) await corp.ReleaseAsync(id, null);
             await _context.SaveChangesAsync();
             return NoContent();
         }
@@ -314,6 +355,8 @@ namespace ApiSalonyar.Controllers
             var item = await _context.RoomReservations.FindAsync(id);
             if (item == null) return NotFound();
             item.IsDeleted = true;
+            await new ApiSalonyar.Services.CorporateCreditService(_context).ReleaseAsync(id, null);
+
             await _context.SaveChangesAsync();
             return NoContent();
         }

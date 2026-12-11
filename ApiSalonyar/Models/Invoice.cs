@@ -15,7 +15,10 @@ namespace ApiSalonyar.Models
         public int InvoiceId { get; set; }
         public string InvoiceNumber { get; set; } = null!;
         public int BranchId { get; set; }
-        public int PatientId { get; set; }
+        public int? PatientId { get; set; }
+        public int? ContractId { get; set; }
+        public int? PatientPackageId { get; set; }   // فاکتور پکیج — جایگزین تطبیق با متن Notes
+
         public int? VisitId { get; set; }
         public int? ReservationId { get; set; }
         public DateTime InvoiceDate { get; set; }
@@ -50,5 +53,7 @@ namespace ApiSalonyar.Models
         public virtual ICollection<Refund>?           Refunds           { get; set; }
      //   public virtual ICollection<CommissionRecord>? CommissionRecords { get; set; }
         public virtual ICollection<Notification>?     Notifications     { get; set; }
+        public virtual ApiSalonyar.Models.Corporate.Contract? Contract { get; set; }
+
     }
 }

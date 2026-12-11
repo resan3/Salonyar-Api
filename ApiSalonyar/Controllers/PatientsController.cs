@@ -162,7 +162,7 @@ namespace ApiSalonyar.Controllers
                                && x.PatientId != id
                                && !x.IsDeleted);
                 if (duplicateNc)
-                    return BadRequest("این کد ملی برای بیمار دیگری ثبت شده است.");
+                    return BadRequest("این کد ملی برای مراجعه‌کننده دیگری ثبت شده است.");
             }
 
             // ✅ چک تکراری نبودن موبایل
@@ -171,7 +171,7 @@ namespace ApiSalonyar.Controllers
                            && x.PatientId != id
                            && !x.IsDeleted);
             if (duplicateMobile)
-                return BadRequest("این شماره موبایل برای بیمار دیگری ثبهت شده است.");
+                return BadRequest("این شماره موبایل برای مراجعه‌کننده دیگری ثبهت شده است.");
 
             await _context.SaveChangesAsync();
 

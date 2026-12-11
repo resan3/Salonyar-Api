@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using ApiSalonyar.Models.Corporate;
 
 namespace ApiSalonyar.Models
 {
@@ -61,6 +62,7 @@ namespace ApiSalonyar.Models
         public virtual DbSet<PaymentMethod> PaymentMethods { get; set; } = null!;
         public virtual DbSet<Refund> Refunds { get; set; } = null!;
         public virtual DbSet<Notification> Notifications { get; set; } = null!;
+        public virtual DbSet<ReservationActualDuration> ReservationActualDurations { get; set; } = null!;
 
 
 
@@ -78,6 +80,18 @@ namespace ApiSalonyar.Models
         public DbSet<SmsLog> SmsLogs { get; set; }
         public DbSet<PaymentMethodCommissionHistory> PaymentMethodCommissionHistories { get; set; }
 
+
+
+        public virtual DbSet<ReservationCredit> CorporateReservationCredits { get; set; } = null!;
+        public virtual DbSet<Company> CorporateCompanies { get; set; } = null!;
+        public virtual DbSet<Contract> CorporateContracts { get; set; } = null!;
+        public virtual DbSet<ContractItem> CorporateContractItems { get; set; } = null!;
+        public virtual DbSet<ContractPayment> CorporateContractPayments { get; set; } = null!;
+        public virtual DbSet<Member> CorporateMembers { get; set; } = null!;
+        public virtual DbSet<ServiceCredit> CorporateServiceCredits { get; set; } = null!;
+        public virtual DbSet<AmountCredit> CorporateAmountCredits { get; set; } = null!;
+        public virtual DbSet<AmountCreditTransaction> CorporateAmountCreditTransactions { get; set; } = null!;
+        public virtual DbSet<ActivityLog> CorporateActivityLogs { get; set; } = null!;
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {
             if (!optionsBuilder.IsConfigured)
@@ -642,13 +656,31 @@ namespace ApiSalonyar.Models
 
             });
             modelBuilder.Entity<CashRegister>().ToTable("CashRegister", "Accounting");
-            modelBuilder.Entity<Invoice>().ToTable("Invoice", "Accounting");
+            // modelBuilder.Entity<Invoice>().ToTable("Invoice", "Accounting");
+            modelBuilder.Entity<Invoice>(entity =>
+            {
+                entity.ToTable("Invoice", "Accounting");
+                entity.HasOne(x => x.Contract)
+                      .WithMany()
+                      .HasForeignKey(x => x.ContractId)
+                      .OnDelete(DeleteBehavior.Restrict);
+            });
             modelBuilder.Entity<InvoiceItem>().ToTable("InvoiceItem", "Accounting");
             modelBuilder.Entity<Payment>().ToTable("Payment", "Accounting");
             modelBuilder.Entity<Refund>().ToTable("Refund", "Accounting");
             modelBuilder.Entity<ExpenseCategory>().ToTable("ExpenseCategory", "Accounting");
             modelBuilder.Entity<Expense>().ToTable("Expense", "Accounting");
             modelBuilder.Entity<Notification>().ToTable("Notification", "Notifications");
+
+            modelBuilder.Entity<ReservationActualDuration>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.ToTable("ReservationActualDuration", "Scheduling");
+                entity.HasIndex(e => e.ReservationId).IsUnique();
+                entity.Property(e => e.Status).HasMaxLength(20);
+                entity.Property(e => e.ReportedNote).HasMaxLength(500);
+                entity.Property(e => e.AdminNote).HasMaxLength(500);
+            });
 
             modelBuilder.Entity<PackageTemplate>().ToTable("PackageTemplate", "Packages");
             modelBuilder.Entity<PatientPackage>().ToTable("PatientPackage", "Packages");
@@ -671,6 +703,7 @@ namespace ApiSalonyar.Models
                 entity.Property(e => e.StartTime).HasColumnType("time");
                 entity.Property(e => e.EndTime).HasColumnType("time");
             });
+            modelBuilder.ApplyCorporateModel();
 
         }
 

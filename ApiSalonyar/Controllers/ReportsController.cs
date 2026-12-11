@@ -35,6 +35,10 @@ namespace ApiSalonyar.Controllers
             var reservations = await query.ToListAsync();
 
             var resIds = reservations.Select(x => x.ReservationId).ToList();
+            // مدت تأییدشده توسط مدیر (اولویت اول در محاسبه کارکرد)
+            var approvedMap = await _context.ReservationActualDurations
+                .Where(x => x.Status == "APPROVED" && resIds.Contains(x.ReservationId))
+                .ToDictionaryAsync(x => x.ReservationId, x => x.ApprovedMinutes ?? 0);
             var invoicePaidMap = await _context.Invoices
                 .Where(x => !x.IsDeleted
                          && x.ReservationId.HasValue
@@ -54,7 +58,14 @@ namespace ApiSalonyar.Controllers
                         staffId        = g.Key,
                         staffName      = staffInfo != null ? staffInfo.FullName : "نامشخص",
                         sessionCount   = sessions.Count(),
-                        totalMinutes   = sessions.Sum(r => CalcMinutes(r.StartTime, r.EndTime)),
+                        // کارکرد واقعی: فقط مدت تأییدشده مدیر حساب می‌شود (جلسه‌های تأیید‌نشده صفر)
+                        totalMinutes   = sessions.Sum(r => approvedMap.TryGetValue(r.ReservationId, out var am)
+                                                            ? am
+                                                            : 0),
+                        // مدت رزرو شده (مرجع، برای مقایسه با کارکرد تأییدشده)
+                        reservedMinutes = sessions.Sum(r => CalcMinutes(r.StartTime, r.EndTime)),
+                        approvedCount  = sessions.Count(r => approvedMap.ContainsKey(r.ReservationId)),
+                        unverifiedCount = sessions.Count(r => !approvedMap.ContainsKey(r.ReservationId)),
                         totalAmount    = sessions
                                             .Where(r => invoicePaidMap.ContainsKey(r.ReservationId))
                                             .Sum(r => invoicePaidMap[r.ReservationId]),
@@ -82,36 +93,40 @@ namespace ApiSalonyar.Controllers
             [FromQuery] DateTime? to,
             [FromQuery] int? patientId)
         {
-            // ── فاکتورها ─────────────────────────────────────────────
+            // ── فاکتورها (مراجعه‌کننده یا شرکت) ─────────────────────────────
             var invQuery = _context.Invoices
                 .Include(x => x.Patient)
+                .Include(x => x.Contract).ThenInclude(c => c.Company)
                 .Include(x => x.InvoiceItems).ThenInclude(ii => ii.Treatment)
                 .Include(x => x.Reservation).ThenInclude(r => r.Staff)
                 .Where(x => !x.IsDeleted && x.Status != "CANCELLED");
 
-            if (from.HasValue)     invQuery = invQuery.Where(x => x.InvoiceDate >= from.Value.Date);
-            if (to.HasValue)       invQuery = invQuery.Where(x => x.InvoiceDate < to.Value.Date.AddDays(1));
+            if (from.HasValue) invQuery = invQuery.Where(x => x.InvoiceDate >= from.Value.Date);
+            if (to.HasValue) invQuery = invQuery.Where(x => x.InvoiceDate < to.Value.Date.AddDays(1));
             if (patientId.HasValue) invQuery = invQuery.Where(x => x.PatientId == patientId.Value);
 
             var invoices = await invQuery.OrderBy(x => x.InvoiceDate).ToListAsync();
 
-            // ── پرداخت‌های مرتبط ─────────────────────────────────────
+            // ── پرداخت‌ها ────────────────────────────────────────────
             var invoiceIds = invoices.Select(x => x.InvoiceId).ToList();
-            var payments   = await _context.Payments
+            var payments = await _context.Payments
                 .Include(x => x.Invoice).ThenInclude(x => x.Patient)
+                .Include(x => x.Invoice).ThenInclude(x => x.Contract).ThenInclude(c => c.Company)
                 .Include(x => x.PaymentMethod)
                 .Where(x => !x.IsDeleted && invoiceIds.Contains(x.InvoiceId))
                 .OrderBy(x => x.PaidAt)
                 .ToListAsync();
 
-            // ── ساخت ردیف‌های دفتر ───────────────────────────────────
             var rows = new List<LedgerRow>();
 
+            // ── ردیف فاکتور (بدهکار مشتری = بستانکار ما) ─────────────
             foreach (var inv in invoices)
             {
-                var pName = inv.Patient != null
-                    ? $"{inv.Patient.FirstName} {inv.Patient.LastName}"
-                    : "نامشخص";
+                var pName = inv.ContractId != null
+                    ? (inv.Contract?.Company?.Name ?? "شرکت")
+                    : (inv.Patient != null ? $"{inv.Patient.FirstName} {inv.Patient.LastName}" : "نامشخص");
+
+                var kind = inv.ContractId != null ? "سازمانی" : "فروش";
 
                 var services = inv.InvoiceItems?
                     .Where(ii => ii.Treatment != null && !ii.Description.Contains("(همراه)"))
@@ -119,31 +134,32 @@ namespace ApiSalonyar.Controllers
                     .Distinct()
                     .ToList() ?? new List<string>();
 
-                var staffName = inv.Reservation?.Staff?.FullName ?? "";
-
                 rows.Add(new LedgerRow
                 {
-                    SortKey        = inv.InvoiceDate,
-                    EntryDate      = inv.InvoiceDate.ToString("yyyy-MM-dd"),
-                    EntryTime      = inv.InvoiceDate.ToString("HH:mm"),
+                    SortKey = inv.InvoiceDate,
+                    EntryDate = inv.InvoiceDate.ToString("yyyy-MM-dd"),
+                    EntryTime = inv.InvoiceDate.ToString("HH:mm"),
                     DocumentNumber = inv.InvoiceNumber,
-                    Description    = $"فاکتور فروش شماره {inv.InvoiceNumber} — {pName}",
-                    Debit          = 0,
-                    Credit         = inv.FinalAmount,
-                    PatientId      = inv.PatientId,
-                    PatientName    = pName,
-                    Type           = "invoice",
-                    RefId          = inv.InvoiceId,
-                    Services       = services,
-                    StaffName      = staffName,
+                    Description = $"فاکتور {kind} شماره {inv.InvoiceNumber} — {pName}",
+                    Debit = 0,
+                    Credit = inv.FinalAmount,
+                    PatientId = inv.PatientId,
+                    PatientName = pName,
+                    Type = "invoice",
+                    RefId = inv.InvoiceId,
+                    Services = services,
+                    StaffName = inv.Reservation?.Staff?.FullName ?? "",
                 });
             }
 
+            // ── ردیف پرداخت (بدهکار = تسویه) ─────────────────────────
             foreach (var pay in payments)
             {
-                var pName = pay.Invoice?.Patient != null
-                    ? $"{pay.Invoice.Patient.FirstName} {pay.Invoice.Patient.LastName}"
-                    : "نامشخص";
+                var pName = pay.Invoice?.ContractId != null
+                    ? (pay.Invoice.Contract?.Company?.Name ?? "شرکت")
+                    : (pay.Invoice?.Patient != null
+                        ? $"{pay.Invoice.Patient.FirstName} {pay.Invoice.Patient.LastName}"
+                        : "نامشخص");
 
                 var pmTitle = pay.PaymentMethod?.Title ?? "";
                 var codeStr = !string.IsNullOrEmpty(pay.ConfirmationCode)
@@ -151,40 +167,39 @@ namespace ApiSalonyar.Controllers
 
                 rows.Add(new LedgerRow
                 {
-                    SortKey        = pay.PaidAt,
-                    EntryDate      = pay.PaidAt.ToString("yyyy-MM-dd"),
-                    EntryTime      = pay.PaidAt.ToString("HH:mm"),
+                    SortKey = pay.PaidAt,
+                    EntryDate = pay.PaidAt.ToString("yyyy-MM-dd"),
+                    EntryTime = pay.PaidAt.ToString("HH:mm"),
                     DocumentNumber = $"REC-{pay.PaymentId}",
-                    Description    = $"دریافت بابت فاکتور {pay.Invoice?.InvoiceNumber} — {pmTitle}{codeStr}",
-                    Debit          = pay.Amount,
-                    Credit         = 0,
-                    PatientId      = pay.Invoice?.PatientId ?? 0,
-                    PatientName    = pName,
-                    Type           = "payment",
-                    RefId          = pay.PaymentId,
+                    Description = $"دریافت بابت فاکتور {pay.Invoice?.InvoiceNumber} — {pmTitle}{codeStr}",
+                    Debit = pay.Amount,
+                    Credit = 0,
+                    PatientId = pay.Invoice?.PatientId,
+                    PatientName = pName,
+                    Type = "payment",
+                    RefId = pay.PaymentId,
                 });
             }
 
-            // ── مرتب‌سازی و محاسبه باقیمانده ─────────────────────────
-            var sorted  = rows.OrderBy(r => r.SortKey).ToList();
+            // ── مرتب‌سازی و باقیمانده ────────────────────────────────
+            var sorted = rows.OrderBy(r => r.SortKey).ToList();
             decimal bal = 0;
-            int     idx = 1;
+            int idx = 1;
 
             foreach (var row in sorted)
             {
-                bal         += row.Credit - row.Debit;   // credit افزایش بدهی، debit کاهش
-                row.Balance  = bal;
-                row.Status   = bal > 0 ? "بستانکار" : "تسویه";
+                bal += row.Credit - row.Debit;
+                row.Balance = bal;
+                row.Status = bal > 0 ? "بستانکار" : "تسویه";
                 row.RowIndex = idx++;
             }
 
-            // ── خلاصه ────────────────────────────────────────────────
             var summary = new
             {
-                totalCredit  = sorted.Sum(r => r.Credit),
-                totalDebit   = sorted.Sum(r => r.Debit),
+                totalCredit = sorted.Sum(r => r.Credit),
+                totalDebit = sorted.Sum(r => r.Debit),
                 finalBalance = bal,
-                rowCount     = sorted.Count,
+                rowCount = sorted.Count,
             };
 
             return Ok(new { summary, rows = sorted });
@@ -199,22 +214,22 @@ namespace ApiSalonyar.Controllers
 
         private class LedgerRow
         {
-            public DateTime      SortKey        { get; set; }
-            public int           RowIndex       { get; set; }
-            public string        EntryDate      { get; set; } = "";
-            public string        EntryTime      { get; set; } = "";
-            public string        DocumentNumber { get; set; } = "";
-            public string        Description    { get; set; } = "";
-            public decimal       Debit          { get; set; }
-            public decimal       Credit         { get; set; }
-            public decimal       Balance        { get; set; }
-            public string        Status         { get; set; } = "";
-            public int           PatientId      { get; set; }
-            public string        PatientName    { get; set; } = "";
-            public string        Type           { get; set; } = "";
-            public int           RefId          { get; set; }
-            public List<string>  Services       { get; set; } = new();
-            public string        StaffName      { get; set; } = "";
+            public DateTime SortKey { get; set; }
+            public int RowIndex { get; set; }
+            public string EntryDate { get; set; } = "";
+            public string EntryTime { get; set; } = "";
+            public string DocumentNumber { get; set; } = "";
+            public string Description { get; set; } = "";
+            public decimal Debit { get; set; }
+            public decimal Credit { get; set; }
+            public decimal Balance { get; set; }
+            public string Status { get; set; } = "";
+            public int? PatientId { get; set; }   // null برای فاکتور سازمانی
+            public string PatientName { get; set; } = "";
+            public string Type { get; set; } = "";
+            public int RefId { get; set; }
+            public List<string> Services { get; set; } = new();
+            public string StaffName { get; set; } = "";
         }
     }
 }

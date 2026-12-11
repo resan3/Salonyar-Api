@@ -76,6 +76,7 @@ namespace ApiSalonyar.Controllers
             var invoice = new Invoice
             {
                 BranchId = 1,
+                PatientPackageId = item.PatientPackageId,
                 PatientId = item.PatientId,
                 InvoiceNumber = $"PKG-{today:yyyyMMdd}-{(count + 1):D3}",
                 InvoiceDate = today,
@@ -180,8 +181,7 @@ namespace ApiSalonyar.Controllers
             if (pkg == null) return NotFound();
 
             var invoice = await _context.Invoices
-                .FirstOrDefaultAsync(x => x.Notes != null
-                    && x.Notes.StartsWith($"PKG:{id} -") && !x.IsDeleted);
+                .FirstOrDefaultAsync(x => x.PatientPackageId == id && !x.IsDeleted);
 
             if (invoice != null && invoice.PaidAmount > 0)
                 return BadRequest("این پکیج پرداختی دارد. ابتدا از بخش حسابداری پرداختی‌ها را حذف کنید.");
@@ -212,8 +212,7 @@ namespace ApiSalonyar.Controllers
             // آپدیت فاکتور مرتبط
             var invoice = await _context.Invoices
                 .Include(x => x.InvoiceItems)
-                .FirstOrDefaultAsync(x => x.Notes != null
-                    && x.Notes.StartsWith($"PKG:{id} -") && !x.IsDeleted);
+                .FirstOrDefaultAsync(x => x.PatientPackageId == id && !x.IsDeleted);
 
             if (invoice != null && diff != 0)
             {
@@ -235,6 +234,111 @@ namespace ApiSalonyar.Controllers
 
             await _context.SaveChangesAsync();
             return Ok(new { newCredit = pkg.CreditAmount });
+        }
+
+        // ── ویرایش پکیج + همگام‌سازی فاکتور (در یک تراکنش) ──
+        [HttpPut("{id}")]
+        public async Task<IActionResult> UpdatePackage(int id, [FromBody] PatientPackageUpdateDto dto)
+        {
+            if (dto == null) return BadRequest("داده‌ای ارسال نشده است.");
+            if (string.IsNullOrWhiteSpace(dto.Title)) return BadRequest("عنوان پکیج الزامی است.");
+            if (dto.PaidAmount < 0) return BadRequest("مبلغ پکیج نمی‌تواند منفی باشد.");
+
+            using var tx = await _context.Database.BeginTransactionAsync();
+
+            var pkg = await _context.PatientPackages
+                .Include(x => x.PackageTemplate)
+                .FirstOrDefaultAsync(x => x.PatientPackageId == id && !x.IsDeleted);
+            if (pkg == null) return NotFound();
+
+            var isCredit = pkg.PackageTemplate?.PackageType == "CREDIT";
+
+            // ── قوانین جلسات / اعتبار (نباید از مقدار مصرف‌شده کمتر شود) ──
+            if (isCredit)
+            {
+                if (dto.CreditAmount == null || dto.CreditAmount <= 0)
+                    return BadRequest("مبلغ اعتبار باید بزرگ‌تر از صفر باشد.");
+                if (dto.CreditAmount < pkg.UsedCredit)
+                    return BadRequest($"مبلغ اعتبار نمی‌تواند از مبلغ مصرف‌شده ({pkg.UsedCredit:N0} تومان) کمتر باشد.");
+            }
+            else
+            {
+                if (dto.TotalSessions == null || dto.TotalSessions <= 0)
+                    return BadRequest("تعداد جلسات باید بزرگ‌تر از صفر باشد.");
+                if (dto.TotalSessions < pkg.UsedSessions)
+                    return BadRequest($"تعداد جلسات نمی‌تواند از {pkg.UsedSessions} جلسه‌ی استفاده‌شده کمتر باشد.");
+            }
+
+            var now = DateTime.Now;
+            var newExpiry = dto.ExpiryDate.Date.AddDays(1).AddSeconds(-1); // پایان همان روز
+            if (newExpiry.Date < pkg.PurchaseDate.Date)
+                return BadRequest("تاریخ انقضا نمی‌تواند قبل از تاریخ خرید باشد.");
+
+            // ── فاکتور مرتبط (با ستون PatientPackageId پیدا می‌شود) ──
+            var invoice = await _context.Invoices
+                .Include(x => x.InvoiceItems)
+                .FirstOrDefaultAsync(x => x.PatientPackageId == id && !x.IsDeleted);
+            if (invoice == null)
+                return BadRequest("فاکتور مرتبط با این پکیج یافت نشد. ویرایش انجام نشد.");
+            if (invoice.InvoiceItems == null || invoice.InvoiceItems.Count != 1)
+                return BadRequest("ساختار فاکتور این پکیج غیرعادی است. ویرایش انجام نشد.");
+
+            var paidSum = await _context.Payments
+                .Where(p => p.InvoiceId == invoice.InvoiceId && !p.IsDeleted)
+                .SumAsync(p => (decimal?)p.Amount) ?? 0m;
+
+            var newFinal = dto.PaidAmount - invoice.DiscountAmount + invoice.TaxAmount;
+            if (newFinal < paidSum)
+                return BadRequest($"مبلغ جدید ({newFinal:N0} تومان) از مبلغ پرداخت‌شده‌ی این فاکتور ({paidSum:N0} تومان) کمتر است. ابتدا از بخش حسابداری پرداختی را اصلاح یا بازپرداخت کنید.");
+
+            // ── اعمال تغییرات روی پکیج ──
+            var title = dto.Title!.Trim();
+            pkg.Title = title;
+            pkg.Notes = string.IsNullOrWhiteSpace(dto.Notes) ? null : dto.Notes.Trim();
+            pkg.ExpiryDate = newExpiry;
+            pkg.PaidAmount = dto.PaidAmount;
+            if (isCredit)
+            {
+                pkg.CreditAmount = dto.CreditAmount;
+                pkg.TotalSessions = null;
+            }
+            else
+            {
+                pkg.TotalSessions = dto.TotalSessions;
+                pkg.CreditAmount = null;
+            }
+            pkg.UpdatedAt = now;
+
+            // وضعیت را بر اساس مقادیر جدید دوباره حساب کن (لغوشده دست‌نخورده)
+            if (pkg.Status != "CANCELLED")
+            {
+                bool exhausted = (pkg.TotalSessions.HasValue && pkg.UsedSessions >= pkg.TotalSessions.Value)
+                              || (pkg.CreditAmount.HasValue && pkg.UsedCredit >= pkg.CreditAmount.Value);
+                pkg.Status = exhausted ? "COMPLETED"
+                           : pkg.ExpiryDate < now ? "EXPIRED"
+                           : "ACTIVE";
+            }
+
+            // ── همگام‌سازی فاکتور ──
+            invoice.TotalAmount = dto.PaidAmount;
+            invoice.FinalAmount = newFinal;
+            invoice.PaidAmount = paidSum;
+            invoice.RemainingAmount = newFinal - paidSum;
+            invoice.Status = paidSum >= newFinal ? "PAID"
+                           : paidSum > 0 ? "PARTIAL"
+                           : "PENDING";
+            invoice.Notes = $"PKG:{id} - {title}";
+            invoice.UpdatedAt = now;
+
+            var line = invoice.InvoiceItems.First();
+            line.Description = title;
+            line.UnitPrice = dto.PaidAmount;
+            line.TotalPrice = dto.PaidAmount * line.Quantity - line.DiscountAmount;
+
+            await _context.SaveChangesAsync();
+            await tx.CommitAsync();
+
+            return Ok(new { patientPackageId = pkg.PatientPackageId, status = pkg.Status, invoiceId = invoice.InvoiceId });
         }
 
         // ── چک انقضا ──

@@ -19,11 +19,11 @@ namespace ApiSalonyar.Controllers
             var weekStart = today.AddDays(-(int)today.DayOfWeek);
             var monthStart = new DateTime(today.Year, today.Month, 1);
 
-            // تعداد کل بیماران
+            // تعداد کل مراجعه‌کنندگان
             var totalPatients = await _context.Patients
                 .CountAsync(x => !x.IsDeleted);
 
-            // بیماران جدید این هفته
+            // مراجعه‌کنندگان جدید این هفته
             var newPatientsThisWeek = await _context.Patients
                 .CountAsync(x => !x.IsDeleted && x.CreatedAt >= weekStart);
 
@@ -109,7 +109,7 @@ namespace ApiSalonyar.Controllers
 
 
 
-        // گزارش مراجعات بیماران - فیلتر بر اساس تاریخ
+        // گزارش مراجعات مراجعه‌کنندگان - فیلتر بر اساس تاریخ
         [HttpGet("patient-visits-report")]
         public async Task<ActionResult<object>> PatientVisitsReport(
             [FromQuery] DateTime? from,

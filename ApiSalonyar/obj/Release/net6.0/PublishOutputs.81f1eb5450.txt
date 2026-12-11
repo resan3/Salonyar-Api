@@ -4,6 +4,11 @@ D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\appsettings.j
 D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\ApiSalonyar.dll
 D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\ApiSalonyar.runtimeconfig.json
 D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\ApiSalonyar.pdb
+D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\ClosedXML.dll
+D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\ClosedXML.Parser.dll
+D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\DocumentFormat.OpenXml.dll
+D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\DocumentFormat.OpenXml.Framework.dll
+D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\ExcelNumberFormat.dll
 D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\Microsoft.Data.SqlClient.dll
 D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\Microsoft.Data.Sqlite.dll
 D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\Microsoft.EntityFrameworkCore.dll
@@ -27,6 +32,8 @@ D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\Microsoft.Ide
 D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\Microsoft.IdentityModel.Tokens.dll
 D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\Microsoft.OpenApi.dll
 D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\Microsoft.Win32.SystemEvents.dll
+D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\RBush.dll
+D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\SixLabors.Fonts.dll
 D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\SQLitePCLRaw.batteries_v2.dll
 D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\SQLitePCLRaw.core.dll
 D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\SQLitePCLRaw.provider.e_sqlite3.dll
@@ -38,6 +45,7 @@ D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\System.Config
 D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\System.Diagnostics.DiagnosticSource.dll
 D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\System.Drawing.Common.dll
 D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\System.IdentityModel.Tokens.Jwt.dll
+D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\System.IO.Packaging.dll
 D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\System.Runtime.Caching.dll
 D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\System.Security.Cryptography.ProtectedData.dll
 D:\React\Api\ApiSalonyar\ApiSalonyar\obj\Release\net6.0\PubTmp\Out\System.Security.Permissions.dll

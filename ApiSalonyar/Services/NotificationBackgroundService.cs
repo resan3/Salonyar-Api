@@ -45,9 +45,7 @@ namespace ApiSalonyar.Services
             var context = scope.ServiceProvider.GetRequiredService<ClinicDbContext>();
 
             var now = DateTime.Now;
-            var targetTime = now.AddMinutes(15);
-
-            // پیدا کردن رزروهایی که ۱۵ دقیقه دیگه شروع میشن
+            // پیدا کردن رزروهایی که تا ۱۰ دقیقه دیگر شروع می‌شوند
             var reservations = await context.RoomReservations
                 .Include(x => x.Patient)
                 .Include(x => x.Staff)
@@ -73,28 +71,31 @@ namespace ApiSalonyar.Services
 
                 var diff = (startDateTime - now).TotalMinutes;
 
-                // فقط بین ۱۳ تا ۱۶ دقیقه مانده
-                  if (diff < 1 || diff > 16) continue;
-              //  if (diff < -30 || diff > 60) continue;
-                // چک کن اعلان قبلاً ساخته نشده باشه
+                // فقط رزروهایی که بین ۰ تا ۱۰ دقیقه دیگر شروع می‌شوند
+                // (سرویس هر ۳۰ ثانیه اجرا می‌شود، پس هیچ رزروی از این بازه جا نمی‌ماند)
+                if (diff < 0 || diff > 10) continue;
+
+                // چک کن اعلان یادآوری ۱۰ دقیقه‌ای برای همین ماسور و همین رزرو ساخته نشده باشه
+                // (اعلان‌های قدیمی/ماسور قبلی نباید جلوی یادآوری جدید را بگیرند)
                 var exists = await context.Notifications.AnyAsync(n =>
                     n.ReservationId == res.ReservationId &&
-                    n.Type == "REMINDER_15MIN");
+                    n.StaffId == res.StaffId &&
+                    n.Type == "REMINDER_10MIN");
 
                 if (exists) continue;
 
                 // ساخت اعلان
                 var patientName = res.Patient != null
                     ? $"{res.Patient.FirstName} {res.Patient.LastName}"
-                    : "بیمار";
+                    : "مراجعه‌کننده";
 
                 context.Notifications.Add(new Notification
                 {
                     StaffId = res.StaffId,
                     ReservationId = res.ReservationId,
-                    Title = $"رزرو {patientName} ۱۵ دقیقه دیگر",
-                    Body = $"بیمار {patientName} ساعت {res.StartTime:hh\\:mm} رزرو دارد. آیا حاضر است؟",
-                    Type = "REMINDER_15MIN",
+                    Title = $"رزرو {patientName} تا ۱۰ دقیقه دیگر",
+                    Body = $"مراجعه‌کننده {patientName} ساعت {res.StartTime:hh\\:mm} رزرو دارد. آیا حاضر است؟",
+                    Type = "REMINDER_10MIN",
                     Priority = "HIGH",
                     ActionRequired = true,
                     ActionType = "CONFIRM_ARRIVAL",

@@ -16,6 +16,7 @@ namespace ApiSalonyar.Models
         public decimal? Area { get; set; }
         public int? RoomUsageTypeId { get; set; }
         public bool? IsActive { get; set; }
+        public int? SortOrder { get; set; }
         public DateTime CreatedAt { get; set; }
         public bool IsDeleted { get; set; }
 

@@ -265,7 +265,7 @@ namespace ApiSalonyar.Controllers.Sms
             _log.LogInformation("SMS▶ قالب: {T}", tmpl == null ? "NULL" : tmpl.Title);
 
             if (string.IsNullOrEmpty(mobile))
-                throw new Exception("شماره موبایل بیمار ثبت نشده");
+                throw new Exception("شماره موبایل مراجعه‌کننده ثبت نشده");
 
             var scheduledAt = req.SendNow
                 ? DateTime.UtcNow

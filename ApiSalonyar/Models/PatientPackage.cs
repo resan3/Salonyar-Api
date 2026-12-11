@@ -26,6 +26,8 @@ namespace ApiSalonyar.Models
         public DateTime ExpiryDate { get; set; }
         public string Status { get; set; } = "ACTIVE";
         public string? Notes { get; set; }
+        public string? Title { get; set; }          // اگر خالی باشد، عنوان قالب نمایش داده می‌شود
+        public DateTime? UpdatedAt { get; set; }
         public int? CreatedByUserId { get; set; }
         public DateTime CreatedAt { get; set; }
         public bool IsDeleted { get; set; }

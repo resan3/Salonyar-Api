@@ -87,3 +87,11 @@ D:\React\Api\ApiSalonyar\ApiSalonyar\bin\Release\net6.0\runtimes\win-arm\native\
 D:\React\Api\ApiSalonyar\ApiSalonyar\bin\Release\net6.0\runtimes\win-arm64\native\e_sqlite3.dll
 D:\React\Api\ApiSalonyar\ApiSalonyar\bin\Release\net6.0\runtimes\win-x64\native\e_sqlite3.dll
 D:\React\Api\ApiSalonyar\ApiSalonyar\bin\Release\net6.0\runtimes\win-x86\native\e_sqlite3.dll
+D:\React\Api\ApiSalonyar\ApiSalonyar\bin\Release\net6.0\ClosedXML.dll
+D:\React\Api\ApiSalonyar\ApiSalonyar\bin\Release\net6.0\ClosedXML.Parser.dll
+D:\React\Api\ApiSalonyar\ApiSalonyar\bin\Release\net6.0\DocumentFormat.OpenXml.dll
+D:\React\Api\ApiSalonyar\ApiSalonyar\bin\Release\net6.0\DocumentFormat.OpenXml.Framework.dll
+D:\React\Api\ApiSalonyar\ApiSalonyar\bin\Release\net6.0\ExcelNumberFormat.dll
+D:\React\Api\ApiSalonyar\ApiSalonyar\bin\Release\net6.0\RBush.dll
+D:\React\Api\ApiSalonyar\ApiSalonyar\bin\Release\net6.0\SixLabors.Fonts.dll
+D:\React\Api\ApiSalonyar\ApiSalonyar\bin\Release\net6.0\System.IO.Packaging.dll
