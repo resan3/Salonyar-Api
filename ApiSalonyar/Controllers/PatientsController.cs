@@ -93,6 +93,15 @@ namespace ApiSalonyar.Controllers
                     return BadRequest("این کد ملی قبلاً ثبت شده است.");
             }
 
+            // چک تکراری نبودن موبایل — فقط وقتی موبایل وارد شده باشد (موبایل اختیاری است)
+            if (!string.IsNullOrWhiteSpace(patient.Mobile))
+            {
+                var duplicateMobile = await _context.Patients
+                    .AnyAsync(x => x.Mobile == patient.Mobile && !x.IsDeleted);
+                if (duplicateMobile)
+                    return BadRequest("این شماره موبایل قبلاً برای مراجعه‌کننده دیگری ثبت شده است.");
+            }
+
             _context.Patients.Add(patient);
             await _context.SaveChangesAsync();
 
@@ -165,13 +174,16 @@ namespace ApiSalonyar.Controllers
                     return BadRequest("این کد ملی برای مراجعه‌کننده دیگری ثبت شده است.");
             }
 
-            // ✅ چک تکراری نبودن موبایل
-            var duplicateMobile = await _context.Patients
-                .AnyAsync(x => x.Mobile == patient.Mobile
-                           && x.PatientId != id
-                           && !x.IsDeleted);
-            if (duplicateMobile)
-                return BadRequest("این شماره موبایل برای مراجعه‌کننده دیگری ثبهت شده است.");
+            // ✅ چک تکراری نبودن موبایل — فقط وقتی موبایل وارد شده باشد (موبایل اختیاری است)
+            if (!string.IsNullOrWhiteSpace(patient.Mobile))
+            {
+                var duplicateMobile = await _context.Patients
+                    .AnyAsync(x => x.Mobile == patient.Mobile
+                               && x.PatientId != id
+                               && !x.IsDeleted);
+                if (duplicateMobile)
+                    return BadRequest("این شماره موبایل برای مراجعه‌کننده دیگری ثبهت شده است.");
+            }
 
             await _context.SaveChangesAsync();
 

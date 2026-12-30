@@ -69,6 +69,9 @@ namespace ApiSalonyar.Models
         public virtual DbSet<PackageTemplate> PackageTemplates { get; set; }
         public virtual DbSet<PatientPackage> PatientPackages { get; set; }
         public virtual DbSet<PackageUsage> PackageUsages { get; set; }
+        public virtual DbSet<GiftCard> GiftCards { get; set; }
+        public virtual DbSet<GiftCardItem> GiftCardItems { get; set; }
+        public virtual DbSet<GiftCardUsage> GiftCardUsages { get; set; }
 
         public virtual DbSet<ClinicSettings> ClinicSettings { get; set; }
 
@@ -690,8 +693,48 @@ namespace ApiSalonyar.Models
                 entity.Property(e => e.SessionTime).HasColumnType("time");
             });
 
-            modelBuilder.Entity<ClinicSettings>(entity =>
+            modelBuilder.Entity<GiftCard>(entity =>
             {
+                entity.ToTable("GiftCard", "Packages");
+                entity.HasKey(e => e.GiftCardId);
+                entity.Property(e => e.Code).HasMaxLength(40);
+                entity.Property(e => e.SenderName).HasMaxLength(200);
+                entity.Property(e => e.SenderMobile).HasMaxLength(30);
+                entity.Property(e => e.RecipientName).HasMaxLength(200);
+                entity.Property(e => e.RecipientMobile).HasMaxLength(30);
+                entity.Property(e => e.CardType).HasMaxLength(20);
+                entity.Property(e => e.UsageMode).HasMaxLength(20);
+                entity.Property(e => e.Title).HasMaxLength(200);
+                entity.Property(e => e.Subtitle).HasMaxLength(400);
+                entity.Property(e => e.Message).HasMaxLength(1000);
+                entity.Property(e => e.MusicUrl).HasMaxLength(500);
+                entity.Property(e => e.Notes).HasMaxLength(1000);
+                entity.Property(e => e.Amount).HasColumnType("decimal(18,0)");
+                entity.Property(e => e.RemainingAmount).HasColumnType("decimal(18,0)");
+                entity.HasIndex(e => e.Code).IsUnique();
+                entity.HasOne(e => e.SenderPatient).WithMany().HasForeignKey(e => e.SenderPatientId);
+                entity.HasOne(e => e.RecipientPatient).WithMany().HasForeignKey(e => e.RecipientPatientId);
+                entity.HasMany(e => e.Items).WithOne(i => i.GiftCard!).HasForeignKey(i => i.GiftCardId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                entity.HasMany(e => e.Usages).WithOne(u => u.GiftCard!).HasForeignKey(u => u.GiftCardId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+            modelBuilder.Entity<GiftCardItem>(entity =>
+            {
+                entity.ToTable("GiftCardItem", "Packages");
+                entity.HasKey(e => e.GiftCardItemId);
+                entity.Property(e => e.Title).HasMaxLength(300);
+                entity.Property(e => e.UnitPrice).HasColumnType("decimal(18,0)");
+            });
+            modelBuilder.Entity<GiftCardUsage>(entity =>
+            {
+                entity.ToTable("GiftCardUsage", "Packages");
+                entity.HasKey(e => e.GiftCardUsageId);
+                entity.Property(e => e.Amount).HasColumnType("decimal(18,0)");
+                entity.Property(e => e.Note).HasMaxLength(500);
+            });
+
+            modelBuilder.Entity<ClinicSettings>(entity =>            {
                 entity.HasKey(e => e.SettingId);
                 entity.ToTable("ClinicSettings", "Core");
             });

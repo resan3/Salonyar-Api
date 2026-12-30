@@ -14,17 +14,13 @@ namespace ApiSalonyar.Controllers
 
         // GET: api/Notifications?staffId=2
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<Notification>>> GetNotifications(
+        public async Task<IActionResult> GetNotifications(
             [FromQuery] int? staffId,
             [FromQuery] bool? unreadOnly)
         {
-            var query = _context.Notifications
-                .Include(x => x.Staff)
-                .Include(x => x.Reservation)
-                    .ThenInclude(x => x.Patient)
-                .Include(x => x.Reservation)
-                    .ThenInclude(x => x.Treatment)
-                .AsQueryable();
+            // فقط فیلدهایی که صفحه اعلان‌ها نیاز دارد — بدون گراف کامل موجودیت‌ها
+            // (قبلاً Include + سریالایز کل موجودیت، پاسخ‌های چند ده مگابایتی می‌ساخت)
+            var query = _context.Notifications.AsNoTracking().AsQueryable();
 
             if (staffId.HasValue)
                 query = query.Where(x => x.StaffId == staffId.Value);
@@ -32,10 +28,54 @@ namespace ApiSalonyar.Controllers
             if (unreadOnly == true)
                 query = query.Where(x => !x.IsRead);
 
-            return await query
+            var list = await query
                 .OrderByDescending(x => x.CreatedAt)
                 .Take(50)
+                .Select(x => new
+                {
+                    x.NotificationId,
+                    x.StaffId,
+                    x.UserId,
+                    x.ReservationId,
+                    x.InvoiceId,
+                    x.Title,
+                    x.Body,
+                    x.Type,
+                    x.Priority,
+                    x.IsRead,
+                    x.ReadAt,
+                    x.ActionRequired,
+                    x.ActionType,
+                    x.ActionDoneAt,
+                    x.ExpiresAt,
+                    x.CreatedAt,
+                    Staff = x.Staff == null ? null : new { x.Staff.StaffId, x.Staff.FullName },
+                    Reservation = x.Reservation == null ? null : new
+                    {
+                        x.Reservation.ReservationId,
+                        x.Reservation.ReservationDate,
+                        x.Reservation.StartTime,
+                        x.Reservation.EndTime,
+                        x.Reservation.ReservationStatusId,
+                        x.Reservation.RoomId,
+                        x.Reservation.StaffId,
+                        Patient = x.Reservation.Patient == null ? null : new
+                        {
+                            x.Reservation.Patient.PatientId,
+                            x.Reservation.Patient.FirstName,
+                            x.Reservation.Patient.LastName,
+                            x.Reservation.Patient.Mobile,
+                        },
+                        Treatment = x.Reservation.Treatment == null ? null : new
+                        {
+                            x.Reservation.Treatment.TreatmentId,
+                            x.Reservation.Treatment.Title,
+                        },
+                    },
+                })
                 .ToListAsync();
+
+            return Ok(list);
         }
 
         // POST: ساخت اعلان جدید

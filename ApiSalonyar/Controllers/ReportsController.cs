@@ -205,6 +205,130 @@ namespace ApiSalonyar.Controllers
             return Ok(new { summary, rows = sorted });
         }
 
+        // ══════════════════════════════════════════════════════════════
+        // GET /api/reports/staff-card?from=&to=&staffId=
+        // کارت خلاصه هر همکار: روز کاری، مرخصی، ماساژ به تفکیک خدمت،
+        // درآمد، حقوق پرداختی (هزینه‌های «حقوق - نام»)، انعام
+        // ══════════════════════════════════════════════════════════════
+        [HttpGet("staff-card")]
+        public async Task<ActionResult> GetStaffCard(
+            [FromQuery] DateTime? from,
+            [FromQuery] DateTime? to,
+            [FromQuery] int? staffId)
+        {
+            var fromDate = from?.Date;
+            var toDateExcl = to.HasValue ? to.Value.Date.AddDays(1) : (DateTime?)null;
+
+            var staffQuery = _context.staff.AsQueryable();
+            if (staffId.HasValue)
+                staffQuery = staffQuery.Where(s => s.StaffId == staffId.Value);
+            var staffList = await staffQuery
+                .Select(s => new { s.StaffId, s.FullName })
+                .ToListAsync();
+
+            // ── ماساژها (لغو شده‌ها حذف) ─────────────────────────────
+            var resQuery = _context.RoomReservations
+                .Include(x => x.Treatment)
+                .Where(x => !x.IsDeleted && x.StaffId > 0 && x.ReservationStatusId != 4);
+            if (fromDate.HasValue) resQuery = resQuery.Where(x => x.ReservationDate >= fromDate.Value);
+            if (toDateExcl.HasValue) resQuery = resQuery.Where(x => x.ReservationDate < toDateExcl.Value);
+            if (staffId.HasValue) resQuery = resQuery.Where(x => x.StaffId == staffId.Value);
+            var reservations = await resQuery.ToListAsync();
+
+            var resIds = reservations.Select(x => x.ReservationId).ToList();
+            var approvedMap = await _context.ReservationActualDurations
+                .Where(x => x.Status == "APPROVED" && resIds.Contains(x.ReservationId))
+                .ToDictionaryAsync(x => x.ReservationId, x => x.ApprovedMinutes ?? 0);
+
+            // ── فاکتورها: درآمد (مبلغ پرداختی) و انعام ─────────────
+            var invQuery = _context.Invoices
+                .Where(x => !x.IsDeleted && x.Status != "CANCELLED");
+            if (fromDate.HasValue) invQuery = invQuery.Where(x => x.InvoiceDate >= fromDate.Value);
+            if (toDateExcl.HasValue) invQuery = invQuery.Where(x => x.InvoiceDate < toDateExcl.Value);
+            var invoices = await invQuery
+                .Select(x => new { x.InvoiceId, x.ReservationId, x.PaidAmount, x.TipAmount, x.TipStaffId })
+                .ToListAsync();
+
+            var resStaffMap = reservations.ToDictionary(r => r.ReservationId, r => r.StaffId);
+            var invoicePaidMap = invoices
+                .Where(i => i.ReservationId.HasValue && resStaffMap.ContainsKey(i.ReservationId!.Value))
+                .GroupBy(i => i.ReservationId!.Value)
+                .ToDictionary(g => g.Key, g => g.Sum(i => i.PaidAmount));
+
+            // ── مرخصی: روزهای کاری=false در بازه ─────────────────────
+            var schedQuery = _context.StaffSchedules
+                .Where(x => !x.IsDeleted && !x.IsWorkDay);
+            if (fromDate.HasValue) schedQuery = schedQuery.Where(x => x.ScheduleDate >= fromDate.Value);
+            if (toDateExcl.HasValue) schedQuery = schedQuery.Where(x => x.ScheduleDate < toDateExcl.Value);
+            if (staffId.HasValue) schedQuery = schedQuery.Where(x => x.StaffId == staffId.Value);
+            var offDays = await schedQuery
+                .Select(x => new { x.StaffId, x.ScheduleDate })
+                .ToListAsync();
+
+            // ── حقوق: هزینه‌های دسته «حقوق/دستمزد» با عنوان «حقوق - نام» ──
+            var expQuery = _context.Expenses
+                .Include(x => x.Category)
+                .Where(x => !x.IsDeleted);
+            if (fromDate.HasValue) expQuery = expQuery.Where(x => x.ExpenseDate >= fromDate.Value);
+            if (toDateExcl.HasValue) expQuery = expQuery.Where(x => x.ExpenseDate < toDateExcl.Value);
+            var payrollExps = (await expQuery.ToListAsync())
+                .Where(e => (e.Category != null && (e.Category.Title.Contains("حقوق") || e.Category.Title.Contains("دستمزد")))
+                         || e.CategoryId == 2)
+                .ToList();
+
+            var result = staffList.Select(s =>
+            {
+                var mine = reservations.Where(r => r.StaffId == s.StaffId).ToList();
+                var myIds = mine.Select(r => r.ReservationId).ToHashSet();
+
+                var totalMinutes = mine.Sum(r => approvedMap.TryGetValue(r.ReservationId, out var am) ? am : 0);
+
+                var massages = mine
+                    .GroupBy(r => r.Treatment != null ? r.Treatment.Title : "بدون خدمت")
+                    .Select(g => new { treatment = g.Key, count = g.Count() })
+                    .OrderByDescending(x => x.count)
+                    .ToList();
+
+                var income = mine
+                    .Where(r => invoicePaidMap.ContainsKey(r.ReservationId))
+                    .Sum(r => invoicePaidMap[r.ReservationId]);
+
+                var tips = invoices
+                    .Where(i => i.TipStaffId == s.StaffId)
+                    .Sum(i => i.TipAmount);
+
+                var salary = payrollExps
+                    .Where(e =>
+                    {
+                        var t = e.Title ?? "";
+                        var name = System.Text.RegularExpressions.Regex
+                            .Replace(t, @"^(حقوق|دستمزد)\s*[-–—]?\s*", "").Trim();
+                        return name == s.FullName.Trim();
+                    })
+                    .Sum(e => e.Amount);
+
+                return new
+                {
+                    staffId = s.StaffId,
+                    staffName = s.FullName,
+                    workDays = mine.Select(r => r.ReservationDate.Date).Distinct().Count(),
+                    leaveDays = offDays.Count(o => o.StaffId == s.StaffId),
+                    massageCount = mine.Count,
+                    massages,
+                    totalMinutes,
+                    approvedCount = mine.Count(r => approvedMap.ContainsKey(r.ReservationId)),
+                    unverifiedCount = mine.Count(r => !approvedMap.ContainsKey(r.ReservationId)),
+                    income,
+                    salary,
+                    tips,
+                };
+            })
+            .OrderBy(x => x.staffName)
+            .ToList();
+
+            return Ok(result);
+        }
+
         // ── helpers ──────────────────────────────────────────────────
         private static int CalcMinutes(TimeSpan start, TimeSpan end)
         {

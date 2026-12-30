@@ -24,9 +24,14 @@ builder.Services.AddHostedService<ApiSalonyar.Services.NotificationBackgroundSer
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-builder.Services.AddDbContext<ClinicDbContext>(options =>
-    options.UseSqlServer(
-        builder.Configuration.GetConnectionString("DefaultConnection")));
+// ✅ انتخاب شعبه بر اساس هدر X-Branch-Id (پیش‌فرض: شعبه ۱)
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ApiSalonyar.Services.BranchContext>();
+builder.Services.AddDbContext<ClinicDbContext>((sp, options) =>
+{
+    var branch = sp.GetRequiredService<ApiSalonyar.Services.BranchContext>();
+    options.UseSqlServer(branch.ConnectionString);
+});
 
 builder.Services.AddCors(options =>
 {

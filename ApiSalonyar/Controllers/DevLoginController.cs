@@ -7,25 +7,51 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ApiSalonyar.Controllers
 {
-    // ⚠️ فقط برای توسعه: در محیط Development فعال است و در بقیه‌ی محیط‌ها 404 می‌دهد.
-    // ورود بدون رمز عبور به هر کاربر — هرگز روی سرور عملیاتی فعال نشود.
+    // ورود با کاربر (برای مدیر).
+    // هر درخواست باید هدرهای X-Admin-Username و X-Admin-Password را داشته باشد.
+    // رمز با همان روش ورود عادی (AuthController) بررسی می‌شود و حساب باید دسترسی User.View داشته باشد.
     [Route("api/[controller]")]
     [ApiController]
     public class DevLoginController : ControllerBase
     {
         private readonly ClinicDbContext _context;
-        private readonly IWebHostEnvironment _env;
 
-        public DevLoginController(ClinicDbContext context, IWebHostEnvironment env)
+        public DevLoginController(ClinicDbContext context) => _context = context;
+
+        private static string Hash(string password) =>
+            System.Convert.ToBase64String(
+                System.Security.Cryptography.SHA256.Create()
+                    .ComputeHash(System.Text.Encoding.UTF8.GetBytes(password)));
+
+        // بررسی رمز ادمین و دسترسی مدیریت کاربران
+        private async Task<bool> IsAdminAsync()
         {
-            _context = context;
-            _env = env;
+            if (!Request.Headers.TryGetValue("X-Admin-Username", out var uname)) return false;
+            if (!Request.Headers.TryGetValue("X-Admin-Password", out var pwd)) return false;
+
+            var admin = await _context.Users
+                .Include(x => x.Roles).ThenInclude(r => r.Permissions)
+                .Include(x => x.UserPermissions).ThenInclude(x => x.Permission)
+                .FirstOrDefaultAsync(x => x.Username == uname.ToString() && !x.IsDeleted && x.IsActive == true);
+            if (admin == null) return false;
+            if (admin.PasswordHash != Hash(pwd.ToString())) return false;
+
+            var perms = new HashSet<string>();
+            foreach (var role in admin.Roles ?? new HashSet<Role>())
+                foreach (var perm in role.Permissions ?? new HashSet<Permission>())
+                    perms.Add(perm.Code);
+            foreach (var up in admin.UserPermissions ?? new HashSet<UserPermission>())
+            {
+                if (up.IsGranted) perms.Add(up.Permission.Code);
+                else perms.Remove(up.Permission.Code);
+            }
+            return perms.Contains("User.View");
         }
 
         [HttpGet("users")]
         public async Task<IActionResult> Users()
         {
-            if (!_env.IsDevelopment()) return NotFound();
+            if (!await IsAdminAsync()) return Unauthorized("رمز ادمین اشتباه است یا دسترسی ندارد.");
 
             var users = await _context.Users
                 .Include(x => x.Staff)
@@ -47,7 +73,7 @@ namespace ApiSalonyar.Controllers
         [HttpPost("login/{userId}")]
         public async Task<IActionResult> LoginAs(int userId)
         {
-            if (!_env.IsDevelopment()) return NotFound();
+            if (!await IsAdminAsync()) return Unauthorized("رمز ادمین اشتباه است یا دسترسی ندارد.");
 
             var user = await _context.Users
                 .Include(x => x.Staff)

@@ -50,7 +50,7 @@ namespace ApiSalonyar.Controllers
             user.CreatedAt = DateTime.Now;
             user.IsDeleted = false;
             user.IsActive = true;
-
+   
             _context.Users.Add(user);
             await _context.SaveChangesAsync();
 
@@ -80,7 +80,7 @@ namespace ApiSalonyar.Controllers
 
             // تغییر پسورد فقط اگه ارسال شده
             if (!string.IsNullOrEmpty(user.PasswordHash))
-                existing.PasswordHash = HashPassword(user.PasswordHash);
+                existing.PasswordHash = HashPassword(user.PasswordHash);     
 
             // آپدیت نقش‌ها
             // آپدیت نقش‌ها

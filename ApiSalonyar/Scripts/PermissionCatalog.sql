@@ -52,6 +52,9 @@ INSERT INTO @p (Code, Title, ModuleName) VALUES
  (N'Package.Create',               N'فروش پکیج',                       N'پکیج‌ها'),
  (N'Package.Edit',                 N'ویرایش پکیج',                     N'پکیج‌ها'),
  (N'Package.Delete',               N'حذف پکیج',                        N'پکیج‌ها'),
+ -- کارت هدیه
+ (N'GiftCard.View',                N'مشاهده کارت‌های هدیه',            N'کارت هدیه'),
+ (N'GiftCard.Manage',              N'ایجاد/ویرایش/استفاده کارت هدیه', N'کارت هدیه'),
  -- حسابداری
  (N'Accounting.View',              N'مشاهده حسابداری',                 N'حسابداری'),
  (N'Accounting.Manage',            N'ثبت پرداخت/هزینه و ویرایش فاکتور', N'حسابداری'),

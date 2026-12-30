@@ -1,3 +1,4 @@
+using ApiSalonyar.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -27,23 +28,46 @@ namespace ApiSalonyar.Controllers.Sms
 
             while (!stoppingToken.IsCancellationRequested)
             {
+                var reminderDue = DateTime.UtcNow - _lastReminderCheck > _reminderInterval;
+                var allOk = true;
+
                 try
                 {
-                    using var scope    = _scopeFactory.CreateScope();
-                    var       smsService = scope.ServiceProvider.GetRequiredService<ISmsService>();
+                    using var rootScope = _scopeFactory.CreateScope();
+                    var config = rootScope.ServiceProvider.GetRequiredService<IConfiguration>();
+                    var branches = BranchContext.GetAvailable(config)
+                        .Where(b => BranchContext.IsBranchConfigured(config, b.Id))
+                        .ToList();
 
-                    await smsService.ProcessQueueAsync();
-
-                    if (DateTime.UtcNow - _lastReminderCheck > _reminderInterval)
+                    foreach (var b in branches)
                     {
-                        await smsService.ScheduleRemindersAsync();
-                        _lastReminderCheck = DateTime.UtcNow;
+                        try
+                        {
+                            using var scope = _scopeFactory.CreateScope();
+                            // انتخاب شعبه قبل از ساخته شدن DbContext/SmsService
+                            scope.ServiceProvider.GetRequiredService<BranchContext>().UseBranch(b.Id);
+                            var smsService = scope.ServiceProvider.GetRequiredService<ISmsService>();
+
+                            await smsService.ProcessQueueAsync();
+
+                            if (reminderDue)
+                                await smsService.ScheduleRemindersAsync();
+                        }
+                        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                        {
+                            allOk = false;
+                            // خطای یک شعبه نباید اجرای شعبه دیگر را متوقف کند
+                            _log.LogError(ex, "SMS BackgroundService error for branch {branchId}", b.Id);
+                        }
                     }
                 }
                 catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
                 {
+                    allOk = false;
                     _log.LogError(ex, "SMS BackgroundService error");
                 }
+
+                if (reminderDue && allOk) _lastReminderCheck = DateTime.UtcNow;
 
                 await Task.Delay(_queueInterval, stoppingToken);
             }

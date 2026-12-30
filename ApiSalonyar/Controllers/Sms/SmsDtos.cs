@@ -42,6 +42,7 @@ namespace ApiSalonyar.Controllers.Sms
         public int      SendDelayMinutes { get; set; }
         public bool     IsActive         { get; set; }
         public string   SmsType          { get; set; }
+        public bool     IsDefaultChecked { get; set; }
         public DateTime CreatedAt        { get; set; }
     }
 
@@ -56,6 +57,7 @@ namespace ApiSalonyar.Controllers.Sms
         public int    SendDelayMinutes { get; set; }
         public bool   IsActive         { get; set; }
         public string SmsType          { get; set; }
+        public bool   IsDefaultChecked { get; set; }
     }
 
     // ── Logs ─────────────────────────────────────────────────────
@@ -98,9 +100,10 @@ namespace ApiSalonyar.Controllers.Sms
     // ── Send ─────────────────────────────────────────────────────
     public class SendAfterReservationRequest
     {
-        public int  ReservationId { get; set; }
-        public int  TemplateId    { get; set; }
+        public int ReservationId { get; set; }
+        public int TemplateId    { get; set; }
         public bool SendNow       { get; set; }
+        public string Body        { get; set; }   // متن نهایی (ویرایش‌شده در مودال) — اگر خالی باشد، متن قالب
     }
 
     public class BulkSendRequest

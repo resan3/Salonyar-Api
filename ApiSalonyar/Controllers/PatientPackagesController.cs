@@ -39,77 +39,153 @@ namespace ApiSalonyar.Controllers
             return item;
         }
 
-        // ── خرید پکیج + صدور فاکتور خودکار ──
+        // ── خرید پکیج + صدور فاکتور خودکار (ثبت پکیج، فاکتور و پرداخت در یک تراکنش) ──
         [HttpPost]
-        public async Task<ActionResult<object>> PostPackage(PatientPackage item)
+        public async Task<ActionResult<object>> PostPackage(PatientPackageCreateDto dto)
         {
             ModelState.Clear();
-            item.IsDeleted = false;
-            item.CreatedAt = DateTime.Now;
-            item.PurchaseDate = DateTime.Now;
-            item.UsedSessions = 0;
-            item.UsedCredit = 0;
-            item.Status = "ACTIVE";
-            item.BranchId = item.BranchId == 0 ? 1 : item.BranchId;
+            if (dto == null) return BadRequest("داده‌ای ارسال نشده است.");
+            if (dto.PaidAmount < 0) return BadRequest("مبلغ پکیج نمی‌تواند منفی باشد.");
+            if (dto.PatientId <= 0) return BadRequest("مراجعه‌کننده انتخاب نشده است.");
 
-            var template = await _context.PackageTemplates.FindAsync(item.PackageTemplateId);
+            var template = await _context.PackageTemplates.FindAsync(dto.PackageTemplateId);
             if (template == null) return BadRequest("قالب پکیج یافت نشد.");
-
-            item.TotalSessions = template.SessionCount;
-            item.CreditAmount = template.CreditAmount;
-            item.ExpiryDate = DateTime.Now.AddDays(template.ValidityDays);
-
-            _context.PatientPackages.Add(item);
-            await _context.SaveChangesAsync(); // ID گرفته می‌شه
 
             // مبلغ فاکتور:
             // جلسه‌ای → مبلغ پرداختی (قیمت پکیج)
             // اعتباری → مبلغ اعتبار (چون فاکتور باید با اعتبار همخوانی داشته باشه)
             bool isCredit = template.PackageType == "CREDIT";
             decimal invAmount = isCredit
-                ? (template.CreditAmount ?? item.PaidAmount)
-                : item.PaidAmount;
+                ? (template.CreditAmount ?? dto.PaidAmount)
+                : dto.PaidAmount;
 
-            var today = DateTime.Now;
-            var count = await _context.Invoices.CountAsync(x => x.InvoiceDate.Date == today.Date);
-
-            var invoice = new Invoice
+            // اعتبارسنجی پرداخت قبل از شروع تراکنش
+            var payCode = (dto.PaymentCode ?? "").Trim();
+            if (payCode.Length > 100) return BadRequest("کد پرداخت بیش از حد طولانی است.");
+            PaymentMethod? payMethod = null;
+            bool paidNow = dto.IsPaid && invAmount > 0;
+            if (dto.IsPaid && dto.PaymentMethodId == null)
+                return BadRequest("روش پرداخت را انتخاب کنید.");
+            if (paidNow)
             {
-                BranchId = 1,
-                PatientPackageId = item.PatientPackageId,
-                PatientId = item.PatientId,
-                InvoiceNumber = $"PKG-{today:yyyyMMdd}-{(count + 1):D3}",
-                InvoiceDate = today,
-                TotalAmount = invAmount,
-                DiscountPercent = 0,
-                DiscountAmount = 0,
-                TaxPercent = 0,
-                TaxAmount = 0,
-                FinalAmount = invAmount,
-                PaidAmount = 0,
-                RemainingAmount = invAmount,
-                Status = "PENDING",
-                Notes = $"PKG:{item.PatientPackageId} - {template.Title}",
-                CreatedAt = today,
-                IsDeleted = false,
-                InvoiceItems = new List<InvoiceItem>
+                payMethod = await _context.PaymentMethods
+                    .FirstOrDefaultAsync(m => m.PaymentMethodId == dto.PaymentMethodId && !m.IsDeleted);
+                if (payMethod == null) return BadRequest("روش پرداخت معتبر نیست.");
+                if (payCode != "")
                 {
-                    new InvoiceItem
-                    {
-                        Description     = template.Title,
-                        Quantity        = 1,
-                        UnitPrice       = invAmount,
-                        DiscountPercent = 0,
-                        DiscountAmount  = 0,
-                        TotalPrice      = invAmount,
-                    }
+                    var codePattern = "کد: " + payCode;
+                    var dup = await _context.Payments.AnyAsync(p =>
+                        !p.IsDeleted && p.PaymentMethodId == payMethod.PaymentMethodId &&
+                        (p.ConfirmationCode == payCode || (p.Notes != null && p.Notes.Contains(codePattern))));
+                    if (dup)
+                        return BadRequest($"کد پرداخت «{payCode}» قبلاً برای این روش پرداخت ثبت شده است.");
                 }
+            }
+
+            var now = DateTime.Now;
+            var item = new PatientPackage
+            {
+                BranchId = dto.BranchId == 0 ? 1 : dto.BranchId,
+                PatientId = dto.PatientId,
+                PackageTemplateId = dto.PackageTemplateId,
+                GiftCode = dto.GiftCode,
+                GiftRecipientName = dto.GiftRecipientName,
+                GiftRecipientMobile = dto.GiftRecipientMobile,
+                IsGiftUsed = dto.IsGiftUsed,
+                GiftUsedByPatientId = dto.GiftUsedByPatientId,
+                PaidAmount = dto.PaidAmount,
+                PurchaseDate = now,
+                ExpiryDate = now.AddDays(template.ValidityDays),
+                Status = "ACTIVE",
+                Notes = string.IsNullOrWhiteSpace(dto.Notes) ? null : dto.Notes.Trim(),
+                Title = string.IsNullOrWhiteSpace(dto.Title) ? null : dto.Title.Trim(),
+                UsedSessions = 0,
+                UsedCredit = 0,
+                TotalSessions = template.SessionCount,
+                CreditAmount = template.CreditAmount,
+                CreatedAt = now,
+                CreatedByUserId = dto.CreatedByUserId,
+                IsDeleted = false,
             };
 
-            _context.Invoices.Add(invoice);
-            await _context.SaveChangesAsync();
+            using var tx = await _context.Database.BeginTransactionAsync();
+            try
+            {
+                _context.PatientPackages.Add(item);
+                await _context.SaveChangesAsync(); // ID گرفته می‌شه
 
-            return Ok(new { patientPackage = item, invoice });
+                // شماره فاکتور یکتا برای همان روز
+                var dayStart = now.Date;
+                var dayEnd = dayStart.AddDays(1);
+                int seq = await _context.Invoices
+                    .CountAsync(x => x.InvoiceDate >= dayStart && x.InvoiceDate < dayEnd) + 1;
+                string invNo;
+                while (true)
+                {
+                    invNo = $"PKG-{now:yyyyMMdd}-{seq:D3}";
+                    if (!await _context.Invoices.AnyAsync(x => x.InvoiceNumber == invNo)) break;
+                    seq++;
+                }
+
+                var invoice = new Invoice
+                {
+                    BranchId = 1,
+                    PatientPackageId = item.PatientPackageId,
+                    PatientId = item.PatientId,
+                    InvoiceNumber = invNo,
+                    InvoiceDate = now,
+                    TotalAmount = invAmount,
+                    DiscountPercent = 0,
+                    DiscountAmount = 0,
+                    TaxPercent = 0,
+                    TaxAmount = 0,
+                    FinalAmount = invAmount,
+                    PaidAmount = paidNow ? invAmount : 0,
+                    RemainingAmount = paidNow ? 0 : invAmount,
+                    Status = paidNow ? "PAID" : "PENDING",
+                    Notes = $"PKG:{item.PatientPackageId} - {template.Title}",
+                    CreatedAt = now,
+                    IsDeleted = false,
+                    InvoiceItems = new List<InvoiceItem>
+                    {
+                        new InvoiceItem
+                        {
+                            Description     = template.Title,
+                            Quantity        = 1,
+                            UnitPrice       = invAmount,
+                            DiscountPercent = 0,
+                            DiscountAmount  = 0,
+                            TotalPrice      = invAmount,
+                        }
+                    }
+                };
+
+                if (paidNow && payMethod != null)
+                {
+                    invoice.Payments!.Add(new Payment
+                    {
+                        PaymentMethodId = payMethod.PaymentMethodId,
+                        Amount = invAmount,
+                        ConfirmationCode = payCode == "" ? null : payCode,
+                        PaidAt = now,
+                        CollectedByUserId = dto.CreatedByUserId,
+                        Notes = "تسویه پکیج" + (payCode != "" ? $" — کد: {payCode}" : ""),
+                        IsDeleted = false,
+                        CreatedAt = now,
+                    });
+                }
+
+                _context.Invoices.Add(invoice);
+                await _context.SaveChangesAsync();
+                await tx.CommitAsync();
+
+                return Ok(new { patientPackage = item, invoice });
+            }
+            catch (Exception ex)
+            {
+                await tx.RollbackAsync();
+                return StatusCode(500, "ثبت پکیج و فاکتور انجام نشد: " + ex.Message);
+            }
         }
 
         // ── استفاده از جلسه یا اعتبار ──

@@ -42,6 +42,7 @@ namespace ApiSalonyar.Controllers
 
             var visits = await BuildVisits(patientId, int.MaxValue, from, to);
             var ledger = await BuildLedger(patientId, from, to);
+            var packages = await BuildPackages(patientId);
 
             var totalInvoiced = ledger.Where(x => x.Type == "invoice").Sum(x => x.Credit);
             var totalPaid     = ledger.Where(x => x.Type == "payment").Sum(x => x.Debit);
@@ -58,7 +59,34 @@ namespace ApiSalonyar.Controllers
                 },
                 visits,
                 ledger,
+                packages,
             });
+        }
+
+        // ── پکیج‌های مراجعه‌کننده (همه، بدون فیلتر بازه) ───────────────
+        private async Task<List<object>> BuildPackages(int patientId)
+        {
+            var list = await _context.PatientPackages
+                .Include(pk => pk.PackageTemplate)
+                .Where(pk => pk.PatientId == patientId && !pk.IsDeleted)
+                .OrderByDescending(pk => pk.PurchaseDate)
+                .ToListAsync();
+
+            return list.Select(pk => (object)new
+            {
+                patientPackageId = pk.PatientPackageId,
+                title            = !string.IsNullOrWhiteSpace(pk.Title) ? pk.Title : (pk.PackageTemplate?.Title ?? "پکیج"),
+                purchaseDate     = pk.PurchaseDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                expiryDate       = pk.ExpiryDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                status           = pk.Status,
+                totalSessions    = pk.TotalSessions,
+                usedSessions     = pk.UsedSessions,
+                creditAmount     = pk.CreditAmount,
+                usedCredit       = pk.UsedCredit,
+                paidAmount       = pk.PaidAmount,
+                giftCode         = pk.GiftCode,
+                notes            = pk.Notes,
+            }).ToList();
         }
 
         // ── مراجعات از روی رزرو ───────────────────────────────────────
@@ -126,9 +154,10 @@ namespace ApiSalonyar.Controllers
                 }
 
                 var services = myItems.Select(ii => ii.Treatment?.Title ?? ii.Description ?? "").Where(s => s != "").Distinct().ToList();
-                var amount   = myItems.Sum(ii => ii.TotalPrice);
-
                 var payments = (inv?.Payments ?? new List<Payment>()).Where(p => !p.IsDeleted).ToList();
+                // عدم حضور بدون پرداخت: بدهی صفر
+                bool noShowUnpaid = r.ReservationStatusId == 5 && payments.Count == 0;
+                var amount   = noShowUnpaid ? 0 : myItems.Sum(ii => ii.TotalPrice);
                 var methods  = payments.Select(p => p.PaymentMethod?.Title ?? "").Where(s => s != "").Distinct().ToList();
 
                 result.Add(new
@@ -145,7 +174,7 @@ namespace ApiSalonyar.Controllers
                     amount,
                     // برای همراه، پرداخت در فاکتور رزرو اصلی ثبت می‌شود
                     paid          = isCompanion ? (decimal?)null : inv?.PaidAmount,
-                    remaining     = isCompanion ? (decimal?)null : inv?.RemainingAmount,
+                    remaining     = isCompanion ? (decimal?)null : (noShowUnpaid ? 0 : inv?.RemainingAmount),
                     invoiceNumber = inv?.InvoiceNumber,
                     paymentMethods = methods,
                 });
@@ -166,9 +195,19 @@ namespace ApiSalonyar.Controllers
 
             var invoices = await q.OrderBy(i => i.InvoiceDate).ToListAsync();
 
+            // رزروهای «عدم حضور» که پرداختی ندارند، بدهی ایجاد نمی‌کنند
+            var noShowIds = (await _context.RoomReservations
+                .Where(r => r.PatientId == patientId && !r.IsDeleted && r.ReservationStatusId == 5)
+                .Select(r => r.ReservationId)
+                .ToListAsync()).ToHashSet();
+
             var lines = new List<LedgerLine>();
             foreach (var inv in invoices)
             {
+                if (inv.ReservationId.HasValue && noShowIds.Contains(inv.ReservationId.Value)
+                    && !(inv.Payments ?? new List<Payment>()).Any(p => !p.IsDeleted))
+                    continue;
+
                 lines.Add(new LedgerLine
                 {
                     SortKey = inv.InvoiceDate,
@@ -196,6 +235,26 @@ namespace ApiSalonyar.Controllers
                         Credit = 0,
                     });
                 }
+            }
+
+            // سطر اطلاعاتی «عدم حضور» (بدون مبلغ) تا در دفتر حساب دیده شود
+            var noShowQ = _context.RoomReservations
+                .Where(r => r.PatientId == patientId && !r.IsDeleted && r.ReservationStatusId == 5);
+            if (from.HasValue) noShowQ = noShowQ.Where(r => r.ReservationDate >= from.Value.Date);
+            if (to.HasValue)   noShowQ = noShowQ.Where(r => r.ReservationDate < to.Value.Date.AddDays(1));
+            foreach (var ns in await noShowQ.ToListAsync())
+            {
+                lines.Add(new LedgerLine
+                {
+                    SortKey = ns.ReservationDate.Date.Add(ns.StartTime),
+                    Date = ns.ReservationDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    Time = ns.StartTime.ToString(@"hh\:mm"),
+                    Type = "no_show",
+                    Document = $"RES-{ns.ReservationId}",
+                    Description = "عدم حضور مراجعه‌کننده — بدون بدهی",
+                    Debit = 0,
+                    Credit = 0,
+                });
             }
 
             lines = lines.OrderBy(l => l.SortKey).ToList();

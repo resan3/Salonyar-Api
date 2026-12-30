@@ -292,47 +292,11 @@ namespace ApiSalonyar.Controllers
 
 
 
-            // ✅ اگه فاکتور برای این رزرو وجود داره، آپدیت کن
-            if (item.TreatmentId.HasValue)
-            {
-                var invoice = await _context.Invoices
-                    .Include(x => x.InvoiceItems)
-                    .FirstOrDefaultAsync(x => x.ReservationId == id && !x.IsDeleted);
-
-                if (invoice != null)
-                {
-                    var treatment = await _context.Treatments.FindAsync(item.TreatmentId.Value);
-                    if (treatment != null)
-                    {
-                        // آپدیت آیتم‌های فاکتور
-                        _context.InvoiceItems.RemoveRange(invoice.InvoiceItems);
-                        _context.InvoiceItems.Add(new InvoiceItem
-                        {
-                            InvoiceId = invoice.InvoiceId,
-                            TreatmentId = treatment.TreatmentId,
-                            Description = treatment.Title,
-                            Quantity = 1,
-                            UnitPrice = treatment.Price,
-                            DiscountPercent = 0,
-                            DiscountAmount = 0,
-                            TotalPrice = treatment.Price,
-                        });
-
-                        // آپدیت مبالغ فاکتور
-                        invoice.TotalAmount = treatment.Price;
-                        invoice.DiscountAmount = 0;
-                        invoice.TaxAmount = 0;
-                        invoice.FinalAmount = treatment.Price;
-                        invoice.RemainingAmount = treatment.Price - invoice.PaidAmount;
-                        invoice.UpdatedAt = DateTime.Now;
-
-                        await _context.SaveChangesAsync();
-                    }
-                }
-            }
-
+            // فاکتور در این مرحله دست نمی‌خورد؛ آیتم‌های فاکتور (با قیمت دستی و همه خدمت‌ها)
+            // از فرانت‌اند و با updateInvoice ذخیره می‌شوند.
 
             return NoContent();
+
         }
 
         // تغییر فقط وضعیت رزرو (مثلاً از تایید شده به انجام شده)

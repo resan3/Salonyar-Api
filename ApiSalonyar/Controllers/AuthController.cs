@@ -10,7 +10,13 @@ namespace ApiSalonyar.Controllers
     public class AuthController : ControllerBase
     {
         private readonly ClinicDbContext _context;
-        public AuthController(ClinicDbContext context) => _context = context;
+        private readonly ApiSalonyar.Services.BranchContext _branch;
+
+        public AuthController(ClinicDbContext context, ApiSalonyar.Services.BranchContext branch)
+        {
+            _context = context;
+            _branch = branch;
+        }
 
         [HttpPost("login")]
         public async Task<ActionResult<object>> Login([FromBody] LoginDto dto)
@@ -52,6 +58,8 @@ namespace ApiSalonyar.Controllers
                 userId = user.UserId,
                 username = user.Username,
                 staffId = user.StaffId,  // ✅ این رو اضافه کن
+                branchId = _branch.BranchId,
+                branchTitle = _branch.Title,
 
                 fullName = user.Staff?.FullName ?? user.Username,
                 roles = user.Roles?.Select(r => r.Title).ToList(),

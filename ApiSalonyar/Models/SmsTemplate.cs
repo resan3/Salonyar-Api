@@ -21,6 +21,7 @@ namespace ApiSalonyar.Models
         public int      SendDelayMinutes { get; set; }
         public bool     IsActive         { get; set; }
         public string   SmsType          { get; set; } = null!;
+        public bool     IsDefaultChecked { get; set; }   // تیک پیش‌فرض در صفحه رزرو (فقط برای AFTER_RESERVATION)
         public DateTime CreatedAt        { get; set; }
         public bool     IsDeleted        { get; set; }
 

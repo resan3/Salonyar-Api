@@ -21,6 +21,7 @@ namespace ApiSalonyar.Controllers.Sms
         Task DeleteTemplateAsync(int templateId);
         Task<string> SendAfterReservationAsync(SendAfterReservationRequest req, int userId);
         Task<string> BulkSendAsync(BulkSendRequest req, int userId);
+        Task<string> SendSingleAsync(int branchId, string mobile, string body, int userId, string smsType = "MANUAL");
         Task<PreviewTemplateResult> PreviewTemplateAsync(int reservationId, int templateId);
         Task<List<SmsQueueDto>> GetQueueAsync(int branchId);
         Task CancelQueueItemAsync(int queueId);
@@ -130,6 +131,7 @@ namespace ApiSalonyar.Controllers.Sms
                     SendDelayMinutes = t.SendDelayMinutes,
                     IsActive = t.IsActive,
                     SmsType = t.SmsType,
+                    IsDefaultChecked = t.IsDefaultChecked,
                     CreatedAt = t.CreatedAt,
                 })
                 .ToListAsync();
@@ -161,6 +163,8 @@ namespace ApiSalonyar.Controllers.Sms
             t.SendDelayMinutes = req.SendDelayMinutes;
             t.IsActive = req.IsActive;
             t.SmsType = req.SmsType;
+            // تیک پیش‌فرض فقط برای قالب‌های «بعد از رزرو» معنی دارد
+            t.IsDefaultChecked = req.TriggerType == "AFTER_RESERVATION" && req.IsDefaultChecked;
 
             await _context.SaveChangesAsync();
 
@@ -177,6 +181,7 @@ namespace ApiSalonyar.Controllers.Sms
                     SendDelayMinutes = x.SendDelayMinutes,
                     IsActive = x.IsActive,
                     SmsType = x.SmsType,
+                    IsDefaultChecked = x.IsDefaultChecked,
                     CreatedAt = x.CreatedAt,
                 })
                 .FirstAsync();
@@ -252,6 +257,8 @@ namespace ApiSalonyar.Controllers.Sms
             try
             {
                 (mobile, body) = await BuildMessageAsync(req.ReservationId, req.TemplateId);
+                // متن ویرایش‌شده در مودال (اگر فرستاده شده) جایگزین متن قالب می‌شود
+                if (!string.IsNullOrWhiteSpace(req.Body)) body = req.Body;
                 _log.LogInformation("SMS▶ پیام OK | Mobile={M} BodyLength={L}",
                     mobile, body?.Length ?? 0);
             }
@@ -334,6 +341,22 @@ namespace ApiSalonyar.Controllers.Sms
 
             await _context.SaveChangesAsync();
             return $"queued:{targets.Count}";
+        }
+
+        // ── ارسال تکی (کارت هدیه و ...) ──────────────────────────
+        public async Task<string> SendSingleAsync(int branchId, string mobile, string body, int userId, string smsType = "MANUAL")
+        {
+            var settings = await _context.SmsSettings
+                .FirstOrDefaultAsync(s => s.BranchId == branchId && s.IsEnabled)
+                ?? throw new Exception("پیامک برای این شعبه فعال نیست");
+
+            var normalized = NormalizeMobile(mobile);
+            if (string.IsNullOrEmpty(normalized))
+                throw new Exception("شماره موبایل گیرنده معتبر نیست");
+            if (string.IsNullOrWhiteSpace(body))
+                throw new Exception("متن پیامک خالی است");
+
+            return await SendDirectAndLogAsync(settings, normalized, body, null, null, smsType, userId);
         }
 
         // ── Queue ─────────────────────────────────────────────────
@@ -648,7 +671,16 @@ namespace ApiSalonyar.Controllers.Sms
         private static string NormalizeMobile(string mobile)
         {
             if (string.IsNullOrEmpty(mobile)) return null;
-            mobile = mobile.Trim().Replace("-", "").Replace(" ", "");
+            // تبدیل ارقام فارسی/عربی به انگلیسی
+            var sb = new StringBuilder();
+            foreach (var ch in mobile)
+            {
+                if (ch >= '۰' && ch <= '۹') sb.Append((char)('0' + (ch - '۰')));
+                else if (ch >= '٠' && ch <= '٩') sb.Append((char)('0' + (ch - '٠')));
+                else sb.Append(ch);
+            }
+            mobile = sb.ToString().Trim().Replace("-", "").Replace(" ", "");
+            if (mobile.StartsWith("+")) mobile = mobile.Substring(1);
             if (mobile.StartsWith("0")) mobile = "98" + mobile.Substring(1);
             if (!mobile.StartsWith("98")) mobile = "98" + mobile;
             return mobile;

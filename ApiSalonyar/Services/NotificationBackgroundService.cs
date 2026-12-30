@@ -41,9 +41,32 @@ namespace ApiSalonyar.Services
         {
             _logger.LogInformation("🔔 Checking notifications at {time}", DateTime.Now);
 
-            using var scope = _services.CreateScope();
-            var context = scope.ServiceProvider.GetRequiredService<ClinicDbContext>();
+            using var rootScope = _services.CreateScope();
+            var config = rootScope.ServiceProvider.GetRequiredService<IConfiguration>();
+            var branches = BranchContext.GetAvailable(config)
+                .Where(b => BranchContext.IsBranchConfigured(config, b.Id))
+                .ToList();
 
+            foreach (var b in branches)
+            {
+                try
+                {
+                    using var scope = _services.CreateScope();
+                    // انتخاب شعبه قبل از ساخته شدن DbContext
+                    scope.ServiceProvider.GetRequiredService<BranchContext>().UseBranch(b.Id);
+                    var context = scope.ServiceProvider.GetRequiredService<ClinicDbContext>();
+                    await CheckBranchNotifications(context);
+                }
+                catch (Exception ex)
+                {
+                    // خطای یک شعبه نباید اجرای شعبه دیگر را متوقف کند
+                    _logger.LogError(ex, "Error in NotificationService for branch {branchId}", b.Id);
+                }
+            }
+        }
+
+        private async Task CheckBranchNotifications(ClinicDbContext context)
+        {
             var now = DateTime.Now;
             // پیدا کردن رزروهایی که تا ۱۰ دقیقه دیگر شروع می‌شوند
             var reservations = await context.RoomReservations
